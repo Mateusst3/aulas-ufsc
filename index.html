@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O que pegar no próximo semestre · Sistemas de Informação UFSC</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <div>
+    <h1>O que pegar no próximo semestre</h1>
+    <p class="sub">Sistemas de Informação · UFSC · <a href="https://sin.ufsc.br/curriculo/" target="_blank" rel="noopener">currículo 2011/1</a> · turmas do <a href="https://matrufsc.github.io/" target="_blank" rel="noopener">MatrUFSC</a></p>
+  </div>
+  <div class="semestre">
+    <label for="semestre">Semestre</label>
+    <select id="semestre"></select>
+    <span id="extracao" class="mudo"></span>
+  </div>
+</header>
+
+<main>
+  <section id="sec-progresso">
+    <div class="cab">
+      <h2>1. O que você já fez</h2>
+      <div class="acoes">
+        <label class="botao primario" for="arquivo">
+          Importar fluxograma (PDF)
+          </label>
+        <input type="file" id="arquivo" accept="application/pdf,.pdf" hidden>
+        <button class="botao" id="limpar">Desmarcar tudo</button>
+      </div>
+    </div>
+    <p class="mudo">Importe o PDF do fluxograma preenchido: só as caixas <b class="verde">verdes</b> contam como concluídas. Você também pode clicar em qualquer disciplina para marcar ou desmarcar.</p>
+    <label class="soltar" for="arquivo">
+      <b>Arraste o PDF do fluxograma para cá</b>
+      <span>ou clique para escolher o arquivo. Pode soltar em qualquer lugar da página.</span>
+    </label>
+    <div id="import-msg" class="aviso" hidden></div>
+    <div id="resumo" class="resumo"></div>
+    <div id="grade" class="grade"></div>
+  </section>
+
+  <section id="sec-disp">
+    <div class="cab">
+      <h2>2. Seus horários livres</h2>
+      <div class="acoes">
+        <button class="botao" data-preset="noite">Só noturno</button>
+        <button class="botao" data-preset="tudo">Tudo livre</button>
+        <button class="botao" data-preset="nada">Limpar</button>
+        <label class="inline">Máx. aulas/semana <input type="number" id="max-aulas" min="2" max="40" step="1"></label>
+      </div>
+    </div>
+    <p class="mudo">Clique (ou arraste) nos horários em que você <b>pode</b> ter aula. Só entram turmas que cabem inteiras nesses horários.</p>
+    <div id="disp" class="tabela-horarios"></div>
+  </section>
+
+  <section id="sec-sug">
+    <div class="cab">
+      <h2>3. Sugestão de matrícula</h2>
+      <span id="sug-total" class="mudo"></span>
+    </div>
+    <div id="status" class="aviso" hidden></div>
+    <div class="sug-layout">
+      <div id="sug-grade" class="tabela-horarios"></div>
+      <div id="sug-lista"></div>
+    </div>
+    <h3>Todas as disciplinas que você pode pegar</h3>
+    <p class="mudo">Desmarque as que você não quer e a sugestão é refeita. Dá para trocar a turma também.</p>
+    <div id="candidatas"></div>
+    <h3>Pendentes que ficam de fora</h3>
+    <div id="fora"></div>
+  </section>
+</main>
+
+<footer class="mudo">
+  Os dados de turmas vêm do MatrUFSC e os pré-requisitos do CAGR. Confira sempre no CAGR antes de confirmar a matrícula. Este é o currículo 2011/1 (ingressantes até 2026/2); quem entra a partir de 2027/1 segue o currículo novo.
+</footer>
+
+<div id="zona" class="zona"><div>Solte o PDF do fluxograma para importar</div></div>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="curriculo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
