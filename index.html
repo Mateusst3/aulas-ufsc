@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>O que pegar no próximo semestre · Sistemas de Informação UFSC</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header class="topo">
@@ -25,15 +25,15 @@
       <h2>1. O que você já fez</h2>
       <div class="acoes">
         <label class="botao primario" for="arquivo">
-          Importar fluxograma (PDF)
+          Importar fluxograma ou histórico (PDF)
           </label>
         <input type="file" id="arquivo" accept="application/pdf,.pdf" hidden>
         <button class="botao" id="limpar">Desmarcar tudo</button>
       </div>
     </div>
-    <p class="mudo">Importe o PDF do fluxograma preenchido: só as caixas <b class="verde">verdes</b> contam como concluídas. Você também pode clicar em qualquer disciplina para marcar ou desmarcar.</p>
+    <p class="mudo">Importe o PDF do <b>histórico escolar</b> do CAGR (contam as disciplinas com frequência suficiente e nota 6 ou mais) ou o do fluxograma preenchido (contam as caixas <b class="verde">verdes</b>). O arquivo é lido no seu navegador e não é enviado a lugar nenhum. Você também pode clicar em qualquer disciplina para marcar ou desmarcar.</p>
     <label class="soltar" for="arquivo">
-      <b>Arraste o PDF do fluxograma para cá</b>
+      <b>Arraste o PDF do histórico ou do fluxograma para cá</b>
       <span>ou clique para escolher o arquivo. Pode soltar em qualquer lugar da página.</span>
     </label>
     <div id="import-msg" class="aviso" hidden></div>
@@ -49,6 +49,7 @@
         <button class="botao" data-preset="tudo">Tudo livre</button>
         <button class="botao" data-preset="nada">Limpar</button>
         <label class="inline">Máx. aulas/semana <input type="number" id="max-aulas" min="2" max="40" step="1"></label>
+        <label class="inline"><input type="checkbox" id="sem-limite"> Permitir passar do máximo</label>
       </div>
     </div>
     <p class="mudo">Clique (ou arraste) nos horários em que você <b>pode</b> ter aula. Só entram turmas que cabem inteiras nesses horários.</p>
@@ -58,9 +59,24 @@
   <section id="sec-sug">
     <div class="cab">
       <h2>3. Sugestão de matrícula</h2>
-      <span id="sug-total" class="mudo"></span>
+      <div class="acoes">
+        <span id="sug-total" class="mudo"></span>
+        <button class="botao" id="gerar-script" disabled>Gerar script para o CAGR</button>
+      </div>
     </div>
     <div id="status" class="aviso" hidden></div>
+    <div id="script-cagr" class="aviso script" hidden>
+      <button class="fechar" id="script-fechar" title="Fechar" aria-label="Fechar">×</button>
+      <b id="script-copiado"></b>
+      <ol>
+        <li>Abra o Pedido de Matrícula no CAGR e espere a tela com a grade carregar.</li>
+        <li>Abra o console do navegador (F12, aba Console; no Mac, ⌥⌘J no Chrome).</li>
+        <li>Cole o script e aperte Enter. Se o navegador pedir, digite antes <code>allow pasting</code>.</li>
+        <li>Confira a grade e clique você mesmo em <b>Confirmar Pedido</b>. O script só seleciona as turmas, não confirma nada.</li>
+      </ol>
+      <p class="mudo">Vai solicitar: <span id="script-turmas"></span></p>
+      <textarea id="script-texto" readonly rows="4" spellcheck="false"></textarea>
+    </div>
     <div class="sug-layout">
       <div id="sug-grade" class="tabela-horarios"></div>
       <div id="sug-lista"></div>
@@ -77,10 +93,10 @@
   Os dados de turmas vêm do MatrUFSC e os pré-requisitos do CAGR. Confira sempre no CAGR antes de confirmar a matrícula. Este é o currículo 2011/1 (ingressantes até 2026/2); quem entra a partir de 2027/1 segue o currículo novo.
 </footer>
 
-<div id="zona" class="zona"><div>Solte o PDF do fluxograma para importar</div></div>
+<div id="zona" class="zona"><div>Solte o PDF do histórico ou do fluxograma para importar</div></div>
 
 <script src="vendor/pdf.min.js"></script>
-<script src="curriculo.js"></script>
-<script src="app.js"></script>
+<script src="curriculo.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

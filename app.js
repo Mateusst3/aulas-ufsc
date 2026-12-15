@@ -15,6 +15,7 @@ const estado = {
   feitas: new Set(),
   livres: new Set(),
   maxAulas: 20,
+  semLimite: false, // ignora o máximo de aulas por semana
   semestre: null,
   excluidas: new Set(),
   turma: {},
@@ -22,6 +23,7 @@ const estado = {
 let ofertas = new Map();
 let carregando = false;
 let erroDados = null;
+let ultimaEscolha = []; // o que está na sugestão agora (para gerar o script do CAGR)
 
 function noturno() {
   const s = new Set();
@@ -35,6 +37,7 @@ function carregar() {
     estado.feitas = new Set(j.feitas || []);
     estado.livres = new Set(j.livres || []);
     estado.maxAulas = j.maxAulas || 20;
+    estado.semLimite = !!j.semLimite;
     estado.semestre = j.semestre || null;
     estado.excluidas = new Set(j.excluidas || []);
     estado.turma = j.turma || {};
@@ -42,14 +45,14 @@ function carregar() {
 }
 function salvar() {
   localStorage.setItem(CHAVE, JSON.stringify({
-    feitas: [...estado.feitas], livres: [...estado.livres], maxAulas: estado.maxAulas,
+    feitas: [...estado.feitas], livres: [...estado.livres], maxAulas: estado.maxAulas, semLimite: estado.semLimite,
     semestre: estado.semestre, excluidas: [...estado.excluidas], turma: estado.turma,
   }));
 }
 
 // ---------- currículo ----------
 const CANON = new Map(); // qualquer código (ou equivalente) -> código canônico
-for (const d of OBRIGATORIAS) { CANON.set(d.c, d.c); for (const e of d.eq || []) CANON.set(e, d.c); }
+for (const d of OBRIGATORIAS) { CANON.set(d.c, d.c); for (const e of [...(d.eq || []), ...(d.conta || [])]) CANON.set(e, d.c); }
 const feita = (c) => estado.feitas.has(CANON.get(c) || c);
 // cada pré-requisito é um código ou uma lista de alternativas ("A ou B")
 const faltam = (d) => (d.pre || []).filter((p) => ![].concat(p).some(feita)).map((p) => [].concat(p).join(' ou '));
@@ -149,6 +152,7 @@ function analisar() {
       if (t && t.ha > 0) pool.push({ c: cod, n: o.nome, ha: t.ha, oficial: false });
     }
     for (const o of pool) {
+      if (feita(o.c)) continue;
       let turmas = turmasDe([o.c]);
       if (!o.oficial) turmas = turmas.filter((t) => t.curso === CURSO.codigo);
       if (!turmas.length) { resumoOpt.semOferta++; continue; }
@@ -178,6 +182,7 @@ function montar(cand, optHA) {
   const resto = new Array(itens.length + 1).fill(0);
   for (let i = itens.length - 1; i >= 0; i--) resto[i] = resto[i + 1] + itens[i].c.pontos;
 
+  const teto = estado.semLimite ? Infinity : estado.maxAulas;
   let melhor = { pontos: -1, escolha: [] };
   let nos = 0;
   const ocupado = new Set();
@@ -188,7 +193,7 @@ function montar(cand, optHA) {
     const { c, ops } = itens[i];
     if (!(c.tipo === 'op' && opt >= optHA)) {
       for (const o of ops) {
-        if (aulas + o.cel.length > estado.maxAulas || o.cel.some((k) => ocupado.has(k))) continue;
+        if (aulas + o.cel.length > teto || o.cel.some((k) => ocupado.has(k))) continue;
         o.cel.forEach((k) => ocupado.add(k));
         escolha.push({ c, t: o.t });
         ir(i + 1, pontos + c.pontos, aulas + o.cel.length, opt + (c.tipo === 'op' ? c.ha : 0));
@@ -210,7 +215,7 @@ function porQueNao(c, escolha) {
     if (!conf.length) algumaLivre = true;
     conf.forEach((e) => batem.add(e.c.c));
   }
-  if (algumaLivre) return 'passaria do máximo de aulas por semana';
+  if (algumaLivre) return estado.semLimite ? 'ficou de fora da melhor combinação' : 'passaria do máximo de aulas por semana';
   return `bate horário com ${[...batem].join(', ')}`;
 }
 
@@ -259,6 +264,8 @@ function tabela(celula, dias = DIAS) {
 function desenharDisp() {
   $('disp').innerHTML = tabela((d, i) => `<td data-k="${d}-${i}" class="${estado.livres.has(`${d}-${i}`) ? 'livre' : ''}"></td>`);
   $('max-aulas').value = estado.maxAulas;
+  $('max-aulas').disabled = estado.semLimite;
+  $('sem-limite').checked = estado.semLimite;
 }
 function ligarDisp() {
   let modo = null;
@@ -282,6 +289,7 @@ function ligarDisp() {
     else { estado.livres = new Set(); for (const d of DIAS) HORAS.forEach((_, i) => estado.livres.add(`${d}-${i}`)); }
     atualizar();
   }));
+  $('sem-limite').addEventListener('change', (e) => { estado.semLimite = e.target.checked; atualizar(); });
   $('max-aulas').addEventListener('change', (e) => {
     estado.maxAulas = Math.max(2, Math.min(40, +e.target.value || 20));
     atualizar();
@@ -299,6 +307,7 @@ function tagsTurma(t) {
 function desenharSugestao() {
   const st = $('status');
   if (carregando || erroDados) {
+    ultimaEscolha = []; $('gerar-script').disabled = true; $('script-cagr').hidden = true;
     st.hidden = false;
     st.className = `aviso${erroDados ? ' erro' : ''}`;
     st.textContent = erroDados ? `Não consegui carregar as turmas do MatrUFSC (${erroDados}). Confira sua conexão e recarregue.` : 'Carregando turmas do MatrUFSC…';
@@ -308,18 +317,21 @@ function desenharSugestao() {
   }
   const { cand, fora, optHA, resumoOpt } = analisar();
   const escolha = montar(cand, optHA);
+  ultimaEscolha = escolha;
+  $('gerar-script').disabled = !escolha.length;
+  if (!$('script-cagr').hidden) escolha.length ? mostrarScript(false) : ($('script-cagr').hidden = true);
   const cor = new Map(escolha.map((e, i) => [e.c.c, CORES[i % CORES.length]]));
   const naGrade = new Map();
   for (const e of escolha) for (const k of celulas(e.t)) naGrade.set(k, e);
 
   const aulas = escolha.reduce((s, e) => s + celulas(e.t).length, 0);
   const ha = escolha.reduce((s, e) => s + e.t.ha, 0);
-  $('sug-total').textContent = escolha.length ? `${escolha.length} disciplinas · ${aulas} aulas/semana · ${ha} h/a` : '';
+  $('sug-total').textContent = escolha.length ? `${escolha.length} disciplinas · ${aulas} aulas/semana · ${ha} h/a${aulas > CURSO.maxAulas ? ` · acima das ${CURSO.maxAulas} aulas que o CAGR aceita` : aulas < CURSO.minAulas ? ` · abaixo das ${CURSO.minAulas} aulas mínimas do CAGR` : ''}` : '';
 
   st.hidden = true;
   if (!escolha.length) {
     st.hidden = false; st.className = 'aviso';
-    st.textContent = cand.length ? 'Nenhuma combinação cabe: aumente o máximo de aulas ou reative alguma disciplina.' : 'Não achei nenhuma disciplina pendente que você possa pegar com esses horários. Veja abaixo o motivo de cada uma.';
+    st.textContent = cand.length ? 'Nenhuma combinação cabe: aumente o máximo de aulas (ou marque "passar do máximo") ou reative alguma disciplina.' : 'Não achei nenhuma disciplina pendente que você possa pegar com esses horários. Veja abaixo o motivo de cada uma.';
   }
 
   const usaSab = [...naGrade.keys()].some((k) => k.startsWith('7-')) || [...estado.livres].some((k) => k.startsWith('7-'));
@@ -415,9 +427,15 @@ const ROMANOS = { I: 'OPT1', II: 'OPT2', III: 'OPT3', IV: 'OPT4', V: 'OPT5' };
 async function importarPDF(arquivo) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
   const pdf = await pdfjsLib.getDocument({ data: await arquivo.arrayBuffer() }).promise;
+  const paginas = [];
+  for (let p = 1; p <= pdf.numPages; p++) paginas.push(await pdf.getPage(p));
+  const textos = await Promise.all(paginas.map((pg) => pg.getTextContent()));
+  if (textos.some((t) => t.items.some((it) => /HIST[ÓO]RICO/i.test(it.str)))) {
+    return { tipo: 'historico', linhas: textos.flatMap((t) => lerHistorico(t.items)) };
+  }
   const achadas = new Map(); // código -> nome da cor
   for (let p = 1; p <= pdf.numPages; p++) {
-    const pagina = await pdf.getPage(p);
+    const pagina = paginas[p - 1];
     const base = pagina.getViewport({ scale: 1 });
     const vp = pagina.getViewport({ scale: Math.min(3, 3200 / base.width) });
     const canvas = document.createElement('canvas');
@@ -425,8 +443,7 @@ async function importarPDF(arquivo) {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     await pagina.render({ canvasContext: ctx, viewport: vp }).promise;
-    const texto = await pagina.getTextContent();
-    for (const it of texto.items) {
+    for (const it of textos[p - 1].items) {
       const s = it.str.trim();
       let cod = null;
       const m = /^([A-Z]{3}\d{4})\b/.exec(s);
@@ -440,7 +457,49 @@ async function importarPDF(arquivo) {
       achadas.set(cod, nomeCor(corDeFundo(ctx, x - alt * 0.3, y - alt * 1.2, larg + alt * 0.6, alt * 1.6)));
     }
   }
-  return achadas;
+  return { tipo: 'fluxograma', achadas };
+}
+
+// ---------- importação do histórico (CAGR) ----------
+// Recebe os itens de texto de uma página e devolve uma linha por disciplina cursada.
+// O histórico tem duas colunas de semestres; cada linha é "CÓDIGO nome nota h/a FS|FI tipo".
+function lerHistorico(items) {
+  const its = items.filter((it) => it.str.trim()).map((it) => ({ s: it.str.trim(), x: it.transform[4], y: it.transform[5] }));
+  const cods = its.filter((it) => /^[A-Z]{3}\d{4}\b/.test(it.s));
+  if (!cods.length) return [];
+  const esq = Math.min(...cods.map((c) => c.x));
+  const dir = cods.filter((c) => c.x > esq + 150).map((c) => c.x);
+  const corte = dir.length ? Math.min(...dir) - 5 : Infinity; // onde começa a coluna da direita
+  const linhas = [];
+  for (const c of cods) {
+    const naDireita = c.x >= corte;
+    const txt = its
+      .filter((it) => Math.abs(it.y - c.y) < 3 && it.x >= c.x && (it.x >= corte) === naDireita)
+      .sort((a, b) => a.x - b.x).map((it) => it.s).join(' ');
+    const m = /^([A-Z]{3}\d{4})\s+(.*?)\s+(\d{1,2}[.,]\d|[A-Z])\s+(\d{1,3})\s+(FS|FI)\s+(Ob|Op|Ex)\b/.exec(txt);
+    if (!m) continue;
+    const nota = parseFloat(m[3].replace(',', '.'));
+    linhas.push({ c: m[1], n: m[2], ha: +m[4], tipo: m[6], aprovada: m[5] === 'FS' && nota >= 6 });
+  }
+  return linhas;
+}
+function aplicarHistorico(linhas) {
+  const aprovadas = new Map(); // quem repetiu aparece mais de uma vez: basta uma aprovação
+  for (const l of linhas) if (l.aprovada) aprovadas.set(l.c, l);
+  const feitas = new Set();
+  const extras = [];
+  let optHA = 0;
+  for (const l of aprovadas.values()) {
+    if (CANON.has(l.c)) { feitas.add(CANON.get(l.c)); continue; }
+    feitas.add(l.c); // fica registrada: sai das sugestões e vale como pré-requisito
+    if (l.tipo === 'Op') optHA += l.ha; else extras.push(l);
+  }
+  // preenche os espaços de optativa com a carga aprovada, dos maiores para os menores
+  let resto = optHA;
+  for (const v of [...VAGAS_OPTATIVAS].sort((a, b) => b.ha - a.ha)) if (resto >= v.ha) { feitas.add(v.c); resto -= v.ha; }
+  estado.feitas = feitas;
+  const reprovadas = [...new Set(linhas.filter((l) => !aprovadas.has(l.c) && CANON.has(l.c)).map((l) => CANON.get(l.c)))].filter((c) => !feitas.has(c));
+  return { obrig: OBRIGATORIAS.filter((d) => feitas.has(d.c)).length, optHA, extras, reprovadas };
 }
 
 function aoImportar(e) {
@@ -465,7 +524,7 @@ function ligarArrastar() {
     if (arq.type !== 'application/pdf' && !/\.pdf$/i.test(arq.name)) {
       const msg = $('import-msg');
       msg.hidden = false; msg.className = 'aviso erro';
-      msg.textContent = `"${arq.name}" não é um PDF. Exporte o fluxograma como PDF e solte aqui.`;
+      msg.textContent = `"${arq.name}" não é um PDF. Solte o PDF do fluxograma ou do histórico.`;
       return;
     }
     importarArquivo(arq);
@@ -473,10 +532,21 @@ function ligarArrastar() {
 }
 async function importarArquivo(arq) {
   const msg = $('import-msg');
-  msg.hidden = false; msg.className = 'aviso'; msg.textContent = 'Lendo o fluxograma…';
+  msg.hidden = false; msg.className = 'aviso'; msg.textContent = 'Lendo o PDF…';
   try {
-    const achadas = await importarPDF(arq);
-    if (!achadas.size) throw new Error('não encontrei nenhum código de disciplina. O PDF precisa ser exportado do fluxograma (com texto), não uma foto.');
+    const lido = await importarPDF(arq);
+    if (lido.tipo === 'historico') {
+      if (!lido.linhas.length) throw new Error('reconheci um histórico, mas não consegui ler nenhuma disciplina dele. Use o PDF gerado pelo CAGR (com texto), não uma foto.');
+      const r = aplicarHistorico(lido.linhas);
+      msg.className = 'aviso ok';
+      msg.innerHTML = `Histórico lido: <b>${r.obrig} obrigatórias concluídas</b> e ${r.optHA} h/a de optativas aprovadas, em ${lido.linhas.length} matrículas.`
+        + (r.reprovadas.length ? `<br>Cursadas sem aprovação (seguem pendentes): ${esc(r.reprovadas.join(', '))}.` : '')
+        + (r.extras.length ? `<br>Aprovadas fora do currículo, que não contam sozinhas: ${esc(r.extras.map((l) => `${l.c} ${l.n}`).join(', '))}. Se alguma foi validada como equivalente a uma obrigatória ou optativa, marque a caixa correspondente abaixo.` : '');
+      atualizar();
+      return;
+    }
+    const { achadas } = lido;
+    if (!achadas.size) throw new Error('não encontrei nenhum código de disciplina. O PDF precisa ser o fluxograma ou o histórico do CAGR (com texto), não uma foto.');
     estado.feitas = new Set([...achadas].filter(([, c]) => c === 'verde').map(([k]) => k));
     const nome = (c) => (VAGAS_OPTATIVAS.find((v) => v.c === c) || {}).n || c;
     const outras = [...achadas].filter(([, c]) => c !== 'verde').map(([k, c]) => `${nome(k)} (${c})`);
@@ -490,6 +560,94 @@ async function importarArquivo(arq) {
     msg.className = 'aviso erro';
     msg.textContent = `Não deu para importar: ${err.message}`;
   }
+}
+
+// ---------- script para a tela de matrícula do CAGR ----------
+// Esta função NÃO roda aqui: o texto dela é copiado e colado no console da página "Pedido de Matrícula".
+// Lá ela marca cada turma na lista de disciplinas e aciona o botão "Solicitar". Nunca confirma o pedido.
+async function rodarNoCagr(alvos, semestre) {
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const quadroEl = document.querySelector('iframe[name=frmDisciplinas]');
+  const quadro = () => { try { return quadroEl.contentDocument; } catch (e) { return null; } };
+  const lista = document.formSolicitadas && document.formSolicitadas.lista;
+  if (!quadroEl || !lista || typeof solicitaDisciplina !== 'function') {
+    console.error('[aulas-ufsc] Esta não parece ser a tela de Pedido de Matrícula do CAGR. Abra a tela do pedido e cole o script no console dela (contexto "top").');
+    return;
+  }
+  const semPagina = document.formFormatura && document.formFormatura.semestre && document.formFormatura.semestre.value;
+  if (semestre && semPagina && semPagina !== semestre
+    && !confirm(`A sugestão foi montada para ${semestre}, mas esta tela é do semestre ${semPagina}. Continuar mesmo assim?`)) return;
+
+  // formato das opções (lib_3.js do CAGR): codHorarios#*#título#*#horários#*#código#*#turma#*#vagas#*#aulas
+  const limpo = (t) => String(t || '').replace(/\s+/g, '');
+  const naLista = (cod) => [...lista.options].some((o) => limpo(o.value.split('#*#')[3]) === cod);
+  const achar = (cod, turma) => {
+    const d = quadro();
+    const sel = d && d.formDisciplinas && d.formDisciplinas.lista;
+    if (!sel) return null;
+    return [...sel.options].find((o) => { const v = o.value.split('#*#'); return limpo(v[3]) === cod && limpo(v[4]) === turma; }) || null;
+  };
+  const carregar = async (acao) => {
+    const carregou = new Promise((r) => quadroEl.addEventListener('load', r, { once: true }));
+    acao();
+    await Promise.race([carregou, espera(10000)]);
+    await espera(300);
+  };
+  const abrirAba = (nome) => {
+    const botao = document.formDisciplinas && [...document.formDisciplinas.elements].find((e) => e.value === nome);
+    return botao ? carregar(() => botao.click()) : null;
+  };
+  // a busca "Geral" da própria página, sem o prompt: lista as turmas de um código
+  const abrirGeral = (cod) => carregar(() => disciplinas(`${app}?cmd=Geral&nome=${cod}&app=${app}&matricula=${document.formSolicitadas.matricula.value}`));
+
+  // o CAGR avisa choque de horário por alert(); guardo a mensagem em vez de travar a cada um
+  const alertOriginal = window.alert;
+  let avisos = [];
+  window.alert = (m) => { avisos.push(String(m)); };
+  const resultado = [];
+  try {
+    for (const [cod, turma, nome] of alvos) {
+      const linha = { disciplina: cod, turma, nome, resultado: '' };
+      resultado.push(linha);
+      if (naLista(cod)) { linha.resultado = 'já estava no pedido'; continue; }
+      let op = achar(cod, turma);
+      for (const abrir of [() => abrirAba('Curriculo'), () => abrirAba('Curso'), () => abrirGeral(cod)]) {
+        if (op) break;
+        await abrir();
+        op = achar(cod, turma);
+      }
+      if (!op) { linha.resultado = 'NÃO ACHEI essa turma no CAGR (nem em Geral)'; continue; }
+      op.parentElement.selectedIndex = op.index;
+      avisos = [];
+      solicitaDisciplina();
+      await espera(150);
+      linha.resultado = naLista(cod) ? 'solicitada' : `o CAGR NÃO ACEITOU: ${avisos.join(' ') || 'sem mensagem'}`;
+    }
+  } finally { window.alert = alertOriginal; }
+  console.table(resultado);
+  const f = document.formSolicitadas;
+  const aulas = +f.numeroAulas.value;
+  console.log(`[aulas-ufsc] ${aulas} aulas no pedido (o CAGR aceita de ${f.hminMatricula.value} a ${f.hmaxMatricula.value}).`
+    + (aulas < +f.hminMatricula.value || aulas > +f.hmaxMatricula.value ? ' FORA DO LIMITE: ajuste antes de confirmar.' : ''));
+  console.log('[aulas-ufsc] Pronto. Nada foi enviado: confira a grade e clique você mesmo em "Confirmar Pedido".');
+}
+function textoScript() {
+  const alvos = ultimaEscolha.map((e) => [e.t.cod, e.t.id, e.c.n]);
+  return `(${rodarNoCagr.toString()})(${JSON.stringify(alvos)}, ${JSON.stringify(estado.semestre)});`;
+}
+async function mostrarScript(copiar) {
+  const txt = textoScript();
+  $('script-cagr').hidden = false;
+  $('script-texto').value = txt;
+  $('script-turmas').textContent = ultimaEscolha.map((e) => `${e.t.cod} turma ${e.t.id}`).join(', ');
+  if (!copiar) { $('script-copiado').textContent = 'A sugestão mudou: copie o script de novo.'; return; }
+  let ok = true;
+  try { await navigator.clipboard.writeText(txt); } catch { ok = false; $('script-texto').select(); }
+  $('script-copiado').textContent = ok ? 'Script copiado.' : 'Não consegui copiar sozinho: copie o texto abaixo.';
+  const botao = $('gerar-script');
+  botao.textContent = ok ? 'Copiado ✓' : 'Copie o texto abaixo';
+  setTimeout(() => { botao.textContent = 'Gerar script para o CAGR'; }, 2500);
+  $('script-cagr').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // ---------- início ----------
@@ -523,6 +681,8 @@ async function iniciar() {
     estado.excluidas.add(b.dataset.remover);
     atualizar();
   });
+  $('gerar-script').addEventListener('click', () => mostrarScript(true));
+  $('script-fechar').addEventListener('click', () => { $('script-cagr').hidden = true; });
   $('semestre').addEventListener('change', (e) => trocarSemestre(e.target.value));
   carregando = true;
   desenharGrade(); desenharDisp(); desenharSugestao();
