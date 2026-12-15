@@ -123,3 +123,9 @@ footer { max-width: 1240px; margin: 0 auto; padding: 8px 20px 40px; }
   border: 1px solid transparent; background: none; color: var(--mudo); font-size: 18px; line-height: 1; cursor: pointer;
 }
 .fechar:hover { background: #fbe6e6; color: var(--vermelho); border-color: #efbcbc; }
+
+.script { position: relative; }
+.script ol { margin: 8px 0; padding-left: 20px; }
+.script textarea { width: 100%; font: 11px/1.4 ui-monospace, Menlo, monospace; border: 1px solid #f0dca8; border-radius: 6px; padding: 6px; background: #fff; resize: vertical; }
+.script .fechar { position: absolute; top: 6px; right: 8px; }
+.botao:disabled { opacity: .5; cursor: not-allowed; }
